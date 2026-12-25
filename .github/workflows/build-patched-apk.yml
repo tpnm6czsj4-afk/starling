@@ -1,6 +1,6 @@
 # Starling 补丁版 APK：下载源镜像 + 下载提速 + 简体中文补全
-# 本文件变动推送到 starling 分支即触发；也可在 Actions 里手动 Run workflow。
-# 产物：Dev 版 APK（包名带 .dev）。先传 artifact（一定能拿到），再试发 Release（需写权限，失败不影响产物）。
+# 推到 starling 分支即触发；产物：Dev 版 APK（包名带 .dev）。
+# 先传 artifact（北份），再发 Release 拿公开直链。
 name: build-patched-apk
 
 on:
@@ -89,28 +89,31 @@ jobs:
           python packaging/android/build_apk.py --abi "$ABI" --profile "$PROFILE" --dev
           ls -lh target/android/*.apk
 
-      - name: 上传 artifact（产物一定有）
+      - name: 上传 artifact（北份产物）
         uses: actions/upload-artifact@v4
         with:
           name: starling-dev-${{ inputs.abi || 'arm64-v8a' }}
           path: target/android/starling-dev-*.apk
           if-no-files-found: error
 
-      - name: 发布到 Release patched-dev（尽力而为）
+      - name: 发布到 Release patched-dev（拿公开直链）
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          ABI: ${{ inputs.abi || 'arm64-v8a' }}
         run: |
           set -uo pipefail
           apk=$(ls target/android/starling-dev-*.apk | head -1)
+          url="https://github.com/${{ github.repository }}/releases/download/patched-dev-${ABI}/$(basename "$apk")"
           echo "APK: $apk ($(du -h "$apk" | cut -f1))"
-          if gh release view patched-dev >/dev/null 2>&1 || \
-             gh release create patched-dev --title "Starling 补丁版（Dev）" \
-               --notes "下载源镜像 + 简体中文补全，自动构建 $(date -u +%F)"; then
-            if gh release upload patched-dev "$apk" --clobber; then
-              echo "直链：https://github.com/${{ github.repository }}/releases/download/patched-dev/$(basename "$apk")"
-              exit 0
-            fi
+          gh release view "patched-dev-${ABI}" >/dev/null 2>&1 \
+            || gh release create "patched-dev-${ABI}" --title "Starling 补丁版（Dev, ${ABI}）" \
+                 --notes "下载源镜像 + 简体中文补全，自动构建 $(date -u +%F)" || true
+          if gh release upload "patched-dev-${ABI}" "$apk" --clobber; then
+            echo "::notice::APK_URL=$url"
+            echo "直链：$url"
+          else
+            echo "::warning::Release 发布失败（仓库 Workflow permissions 可能是只读）。APK 已在 Artifacts。"
           fi
-          echo "::warning::Release 发布失败（多半是仓库的 Workflow permissions 是只读）。APK 已在上面 Artifacts 里，可以直接下载。"
           exit 0
