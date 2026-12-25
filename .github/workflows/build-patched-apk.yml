@@ -1,6 +1,6 @@
 # Starling 补丁版 APK：下载源镜像 + 下载提速 + 简体中文补全
-# 推到 starling 分支即触发；产物：Dev 版 APK（包名带 .dev）。
-# 先传 artifact（北份），再发 Release 拿公开直链。
+# 推到 starling 分支即触发。产物：Dev 版 APK（包名带 .dev）。
+# 补丁包：一个 15 KB 的 tgz，sha256 校验后应用（之前直接拉 .patch 文本，从 runner 访问 paste.rs 不可靠）。
 name: build-patched-apk
 
 on:
@@ -44,14 +44,14 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - name: 取补丁、校验并应用
+      - name: 取补丁包、校验并应用
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 https://paste.rs/REr8L -o /tmp/1.patch
-          curl -fsSL --retry 3 https://paste.rs/sejLi -o /tmp/2.patch
-          echo "9c905212e60d53c056ca1a206423d6628c41f71f  /tmp/1.patch" | sha1sum -c -
-          echo "2ddbc9bd7af457ec96f2278d2f9ccb999d6b4f9c  /tmp/2.patch" | sha1sum -c -
-          git apply --verbose /tmp/1.patch /tmp/2.patch
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+            https://aka.doubaocdn.com/s/qVDZs56KH3 -o /tmp/p.tgz
+          echo "a1daab3f21b0aca700508d1f19d8e73fad303b8955eba7d9fed957a17a656a5c  /tmp/p.tgz" | sha256sum -c -
+          tar -xzf /tmp/p.tgz -C /tmp
+          git apply --verbose /tmp/0001-*.patch /tmp/0002-*.patch
           grep -q "Download source" launcher/lang/zh.json
           test -f launcher/src/mirror.rs
           echo "两个补丁已就位"
@@ -89,14 +89,14 @@ jobs:
           python packaging/android/build_apk.py --abi "$ABI" --profile "$PROFILE" --dev
           ls -lh target/android/*.apk
 
-      - name: 上传 artifact（北份产物）
+      - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
           name: starling-dev-${{ inputs.abi || 'arm64-v8a' }}
           path: target/android/starling-dev-*.apk
           if-no-files-found: error
 
-      - name: 发布到 Release patched-dev（拿公开直链）
+      - name: 发布到 Release（拿公开直链）
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -108,7 +108,7 @@ jobs:
           url="https://github.com/${{ github.repository }}/releases/download/patched-dev-${ABI}/$(basename "$apk")"
           echo "APK: $apk ($(du -h "$apk" | cut -f1))"
           gh release view "patched-dev-${ABI}" >/dev/null 2>&1 \
-            || gh release create "patched-dev-${ABI}" --title "Starling 补丁版（Dev, ${ABI}）" \
+            || gh release create "patched-dev-${ABI}" --title "Starling 补丁版 ${ABI}" \
                  --notes "下载源镜像 + 简体中文补全，自动构建 $(date -u +%F)" || true
           if gh release upload "patched-dev-${ABI}" "$apk" --clobber; then
             echo "::notice::APK_URL=$url"
