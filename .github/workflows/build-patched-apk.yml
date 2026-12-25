@@ -1,0 +1,108 @@
+# Starling 补丁版 APK：下载源镜像 + 下载提速 + 简体中文补全
+# 本文件变动推送到 starling 分支即触发；也可在 Actions 里手动 Run workflow。
+# 产物：Dev 版 APK（包名带 .dev），发布到 Release「patched-dev」，同时留一份 artifact。
+name: build-patched-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      abi:
+        type: choice
+        options: [arm64-v8a, armeabi-v7a, x86_64]
+        default: arm64-v8a
+      profile:
+        type: choice
+        options: [quick, fast]
+        default: quick
+  push:
+    branches: [starling]
+    paths: ['.github/workflows/build-patched-apk.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: 1541394ca139a7309c1532af067bee869622fb90
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: 取补丁、校验并应用
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://paste.rs/REr8L -o /tmp/1.patch
+          curl -fsSL --retry 3 https://paste.rs/sejLi -o /tmp/2.patch
+          echo "9c905212e60d53c056ca1a206423d6628c41f71f  /tmp/1.patch" | sha1sum -c -
+          echo "2ddbc9bd7af457ec96f2278d2f9ccb999d6b4f9c  /tmp/2.patch" | sha1sum -c -
+          git apply --verbose /tmp/1.patch /tmp/2.patch
+          grep -q "Download source" launcher/lang/zh.json
+          test -f launcher/src/mirror.rs
+          echo "两个补丁已就位"
+
+      - name: 装 build-tools 35.0.0 / platform 36 / NDK 28.2.13676358
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
+
+      - name: 装 pin 住的 Rust 与 cargo-ndk
+        env:
+          ABI: ${{ inputs.abi || 'arm64-v8a' }}
+        run: |
+          case "$ABI" in
+            arm64-v8a)   T=aarch64-linux-android ;;
+            armeabi-v7a) T=armv7-linux-androideabi ;;
+            *)           T=x86_64-linux-android ;;
+          esac
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target "$T"
+          cargo install cargo-ndk --version 3.5.4 --locked --quiet
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: patched-${{ inputs.abi || 'arm64-v8a' }}
+
+      - name: 编译并打包
+        env:
+          ABI: ${{ inputs.abi || 'arm64-v8a' }}
+          PROFILE: ${{ inputs.profile || 'quick' }}
+        run: |
+          if [ "$ABI" = "arm64-v8a" ]; then
+            export RUSTFLAGS='-C prefer-dynamic'
+            python3 tools/android_native_sdk.py prepare
+          fi
+          python packaging/android/build_apk.py --abi "$ABI" --profile "$PROFILE" --dev
+          ls -lh target/android/*.apk
+
+      - name: 发布到 Release patched-dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          apk=$(ls target/android/starling-dev-*.apk | head -1)
+          gh release view patched-dev >/dev/null 2>&1 || \
+            gh release create patched-dev --title "Starling 补丁版（Dev）" \
+              --notes "下载源镜像 + 简体中文补全，自动构建 $(date -u +%F)"
+          gh release upload patched-dev "$apk" --clobber
+          echo "直链：https://github.com/${{ github.repository }}/releases/download/patched-dev/$(basename "$apk")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starling-dev-${{ inputs.abi || 'arm64-v8a' }}
+          path: target/android/starling-dev-*.apk
+          if-no-files-found: error
