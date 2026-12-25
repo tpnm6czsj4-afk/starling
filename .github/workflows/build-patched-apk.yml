@@ -1,6 +1,6 @@
 # Starling 补丁版 APK：下载源镜像 + 下载提速 + 简体中文补全 + 安卓默认中文
 # 推到 starling 分支即触发。产物：Dev 版 APK（包名带 .dev）。
-# 补丁包：一个 16 KB 的 tgz，sha256 校验后按序应用（之前直接拉 .patch 文本，从 runner 访问 paste.rs 不可靠）。
+# 补丁包：一个 17 KB 的 tgz，sha256 校验后按序应用（之前直接拉 .patch 文本，从 runner 访问 paste.rs 不可靠）。
 name: build-patched-apk
 
 on:
@@ -48,14 +48,15 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
-            https://aka.doubaocdn.com/s/oF6T21u7XD -o /tmp/p.tgz
-          echo "ea4657182029876a26faf649c04933e31091cb65a7bf10214e85fd7b0ae9f37a  /tmp/p.tgz" | sha256sum -c -
+            https://aka.doubaocdn.com/s/kqYyglDvxw -o /tmp/p.tgz
+          echo "a30012fd8405bfb1a035cd39a66b3f93d41d7410f0a40dc69a9b16a8adcfc140  /tmp/p.tgz" | sha256sum -c -
           tar -xzf /tmp/p.tgz -C /tmp
-          git apply --verbose /tmp/0001-*.patch /tmp/0002-*.patch /tmp/0003-*.patch
+          git apply --verbose /tmp/0001-*.patch /tmp/0002-*.patch /tmp/0003-*.patch /tmp/0004-*.patch
           grep -q "Download source" launcher/lang/zh.json
           grep -q "android_locale" launcher/src/i18n.rs
+          grep -q '"zh_cn"' crates/horizon-client-render/src/options_file.rs
           test -f launcher/src/mirror.rs
-          echo "三个补丁已就位"
+          echo "四个补丁已就位"
 
       - name: 装 build-tools 35.0.0 / platform 36 / NDK 28.2.13676358
         run: |
